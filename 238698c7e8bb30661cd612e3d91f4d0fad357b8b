@@ -1,0 +1,17 @@
+greengate-provenance-v1
+commit 238698c7e8bb30661cd612e3d91f4d0fad357b8b
+tree f3855dcdbc474d8560c39446e845c6046ef3f456
+canon 7813c5e101a3256cdcc29d390595a832962ebf45
+patch 7c5d4a0125ee97306972a6e6aeb3e3c0ee7593c9
+plan docs/plans/2026-12-22-ci-reuse-canaries.md 3d29a60fa7c5eda7031d8803c0b662a49d35f048b2f59398161a61158b87cf23
+review reviewed 2f10c8bcd6bc59c877d9d71fefdffaa90f6d44f68549f1d736d1176eb63f5016
+code-review platform reviewed 2f10c8bcd6bc59c877d9d71fefdffaa90f6d44f68549f1d736d1176eb63f5016
+preview not-required
+producer greenbelay 6.35.0
+
+-----BEGIN SSH SIGNATURE-----
+U1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAg7UOvJ8myo4dhW907VFty7T/bUV
+RFQerK+MWJ4bjChwcAAAAUZ3JlZW5nYXRlLXByb3ZlbmFuY2UAAAAAAAAABnNoYTUxMgAA
+AFMAAAALc3NoLWVkMjU1MTkAAABAj5dVqSSK/VlFBeiXqbcuXFPFPWtP48CfoNnzKOpLbc
+jffKszJ91tETm+Yh8i9slM7qaS7woJVbAZkPHQ9NajBQ==
+-----END SSH SIGNATURE-----
