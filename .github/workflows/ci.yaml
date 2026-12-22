@@ -121,6 +121,9 @@ jobs:
 
       - name: Run tests
         if: ${{ steps.reuse.outputs.reused != 'true' }}
+        env:
+          KUBEBUILDER_CONTROLPLANE_START_TIMEOUT: 60s
+          KUBEBUILDER_CONTROLPLANE_STOP_TIMEOUT: 60s
         run: |
           assets=$(bin/setup-envtest use "$ENVTEST_K8S_VERSION" --bin-dir "$PWD/bin" -p path)
           KUBEBUILDER_ASSETS="$assets" go test ./... -race -covermode=atomic -coverprofile=cover.out
@@ -130,9 +133,16 @@ jobs:
         env:
           REUSE: ${{ steps.reuse.outputs.summary }}
           REUSED: ${{ steps.reuse.outputs.reused }}
+          EVENT: ${{ github.event_name }}
+          SWITCH: ${{ vars.CI_PR_PROOF_REUSE }}
+          OUTCOME: ${{ steps.reuse.outcome }}
         run: |
+          why="ran: reuse step $OUTCOME"
+          if [ "$EVENT" = pull_request ]; then why="ran: pull request"
+          elif [ "$SWITCH" = off ]; then why="ran: reuse is off (CI_PR_PROOF_REUSE)"
+          fi
           {
-            echo "${REUSE:-ran: the checks run on this event}"
+            echo "${REUSE:-$why}"
             if [ "$REUSED" != true ] && [ -s cover.out ]; then
               go tool cover -func=cover.out | tail -n 1
             fi
