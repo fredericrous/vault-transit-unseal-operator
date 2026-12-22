@@ -14,6 +14,9 @@ The operator is the Go canary: main reuses the merged pull request's passing
 ## Code review
 - vault-transit-unseal-operator: platform (backend, lang:go, unix, tui left out: only CI YAML and a signer line, no Go or CLI output)
 
+## Decision log
+- 2026-12-22 — PR #20's `Validate PR` was red on `govulncheck` findings that predate it (Go 1.26.11, x/net, yamlutils): the security bump rides this PR (go.mod, go.sum, Dockerfile). Phase 4 takes another module bump.
+
 ## Implementation review
 - implementation-review (opus): approve-with-changes, delta approve. Fixed: summary reason; envtest timeouts. 88k, 99 s.
 - platform (sonnet): approve-with-changes, delta approve. deliberate: trivy-action@master moved unchanged, filed. 60k, 140 s.
