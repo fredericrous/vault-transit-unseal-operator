@@ -29,16 +29,6 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      # platform: any — this suite ships as a single-target Linux image and
-      # its Go tests do not depend on where they ran, so a macOS laptop's
-      # attestation covers this Linux runner. Repos that ship per-platform
-      # binaries (amont, amont-agent, greentopo, relais) keep the strict default.
-      - name: Attestation check
-        id: attest
-        uses: greenharness/greensummit@v2
-        with:
-          platform: any
-
       - name: Set up Go
         uses: actions/setup-go@v5
         with:
@@ -115,29 +105,6 @@ jobs:
           go install golang.org/x/vuln/cmd/govulncheck@${{ env.GOVULNCHECK_VERSION }}
           govulncheck ./...
 
-      - name: Install dependencies
-        run: |
-          make controller-gen
-          make envtest
-
-      - name: Run unit tests with coverage
-        id: unit_tests
-        if: ${{ !contains(fromJSON(steps.attest.outputs.gates), 'pre-push-go-test') }}
-        run: |
-          export KUBEBUILDER_ASSETS="$(${GITHUB_WORKSPACE}/bin/setup-envtest use 1.29.0 --bin-dir ${GITHUB_WORKSPACE}/bin -p path)"
-          if go test ./... -coverprofile=coverage.out -covermode=atomic -race; then
-            echo "unit_tests_passed=true" >> $GITHUB_OUTPUT
-          else
-            echo "unit_tests_passed=false" >> $GITHUB_OUTPUT
-          fi
-
-      - name: Generate coverage report
-        if: ${{ !contains(fromJSON(steps.attest.outputs.gates), 'pre-push-go-test') }}
-        run: |
-          go tool cover -func=coverage.out > coverage-summary.txt
-          COVERAGE=$(tail -1 coverage-summary.txt | awk '{print $NF}')
-          echo "coverage=$COVERAGE" >> $GITHUB_ENV
-
       - name: Generate test report
         if: always()
         run: |
@@ -151,8 +118,7 @@ jobs:
           | Go Vet | ${{ steps.vet.outputs.vet_failed == 'false' && 'Passed' || 'Failed' }} |
           | GolangCI-Lint | ${{ steps.lint.outputs.lint_failed != 'true' && 'Passed' || 'Failed' }} |
           | Security Scan | Completed (check Security tab) |
-          | Unit Tests | ${{ steps.unit_tests.outcome == 'skipped' && 'Skipped (attested)' || steps.unit_tests.outputs.unit_tests_passed == 'true' && 'Passed' || 'Failed' }} |
-          | Code Coverage | ${COVERAGE:-N/A} |
+          | Unit Tests and Coverage | See the `test` check of the CI workflow |
 
           ### Links
           - [Security Scan Results](https://github.com/${{ github.repository }}/security/code-scanning?query=pr%3A${{ github.event.pull_request.number }})
@@ -203,7 +169,5 @@ jobs:
       - name: Fail if tests failed
         if: |
           steps.fmt.outputs.formatting_needed == 'true' ||
-          steps.vet.outputs.vet_failed == 'true' ||
-          (steps.unit_tests.outcome != 'skipped' &&
-           steps.unit_tests.outputs.unit_tests_passed != 'true')
+          steps.vet.outputs.vet_failed == 'true'
         run: exit 1

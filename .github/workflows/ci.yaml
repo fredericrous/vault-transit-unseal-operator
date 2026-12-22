@@ -1,0 +1,262 @@
+# The unit tests of a pull request and of main, and what main ships.
+#
+# `test` runs on both, so a push to main can reuse the run of the merged pull
+# request when it passed this very tree (decisions ADR-0110, greensummit's
+# `reuse`). `sign` then signs `ci-main-go`. The image is built and scanned on
+# every push to main; reuse never skips that. The other pull-request checks
+# (build, lint, vet, the scanners, the report) are in pr.yml.
+#
+# Stop the reuse, after a red main on a reused gate:
+#   gh variable set CI_PR_PROOF_REUSE --body off -R fredericrous/vault-transit-unseal-operator
+name: CI
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    types: [opened, synchronize, reopened]
+
+env:
+  ENVTEST_K8S_VERSION: '1.29.0'
+  REGISTRY: ghcr.io
+  IMAGE_NAME: ${{ github.repository }}
+
+jobs:
+  # No `name:`: the reuse step finds the pull request's run by the job id.
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      # What the reuse step reads: the merged pull request and its check runs.
+      actions: read
+      checks: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+
+      # Reuse is for `maintenance` alone (ADR-0110).
+      - id: mode
+        shell: bash
+        run: |
+          set -euo pipefail
+          # >>> greengate project mode (keep every copy identical)
+          gg_mode_read() {
+            local f t n
+            GG_MODE=maintenance
+            GG_KIND=absent
+            GG_CAUSE="no greengate.conf"
+            for f in greengate.conf amont.conf; do
+              if git cat-file -e "$1:$f" 2>/dev/null; then
+                if ! t=$(git show "$1:$f"); then
+                  GG_KIND=show-failed
+                  GG_CAUSE="git show $1:$f failed"
+                  return 0
+                fi
+                n=$(printf '%s\n' "$t" | tr -d '\r' | awk '{$1=$1} tolower($0) ~ /^set mode/ {print tolower($0)}')
+                case "$n" in
+                  "") GG_MODE=rnd; GG_KIND=default; GG_CAUSE="no set mode line in $f" ;;
+                  "set mode rnd") GG_MODE=rnd; GG_KIND=rnd; GG_CAUSE="$f declares rnd" ;;
+                  "set mode maintenance") GG_KIND=maintenance; GG_CAUSE="$f declares maintenance" ;;
+                  *) GG_KIND=invalid; GG_CAUSE="$f has an unknown or repeated set mode line" ;;
+                esac
+                return 0
+              fi
+            done
+          }
+          gg_mode() {
+            gg_mode_read "$1"
+            echo "$GG_MODE"
+            echo "gg_mode: $GG_CAUSE" >&2
+          }
+          # <<< greengate project mode
+          gg_mode_read HEAD
+          echo "mode=$GG_MODE" >> "$GITHUB_OUTPUT"
+          echo "mode: $GG_MODE ($GG_KIND: $GG_CAUSE)"
+
+      # The gate a pull request records and main asks for: the check commands
+      # and the tool versions, so another version runs again. Keep the commands
+      # in step with the steps below.
+      - id: gate
+        shell: bash
+        run: |
+          set -euo pipefail
+          version=$(go version) || version="unread in run $GITHUB_RUN_ID"
+          envtest=$(sed -n 's/^SETUP_ENVTEST_VERSION ?= //p' Makefile)
+          echo "line=ci-main-go=gofmt -l . && go vet ./... && go test ./... -race # $version, envtest $ENVTEST_K8S_VERSION, setup-envtest $envtest" >> "$GITHUB_OUTPUT"
+
+      # main only: the merged pull request's run of this job passed this very
+      # tree, so the checks below do not run again and `sign` signs them.
+      # Fail-open: any error or a timeout runs them.
+      - id: reuse
+        if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.mode.outputs.mode == 'maintenance' && vars.CI_PR_PROOF_REUSE != 'off' }}
+        timeout-minutes: 2
+        continue-on-error: true
+        uses: greenharness/greensummit/reuse@7e00ef11a4cbc01c9c45738d7da7ea7f94f99984 # v2.1.0
+        with:
+          workflow: .github/workflows/ci.yaml
+          job: ${{ github.job }}
+          gates: ${{ steps.gate.outputs.line }}
+
+      - name: Check formatting
+        if: ${{ steps.reuse.outputs.reused != 'true' }}
+        run: |
+          out=$(gofmt -l .)
+          if [ -n "$out" ]; then
+            printf 'gofmt: run go fmt on these files:\n%s\n' "$out" >&2
+            exit 1
+          fi
+
+      - name: Run go vet
+        if: ${{ steps.reuse.outputs.reused != 'true' }}
+        run: go vet ./...
+
+      - name: Install envtest
+        if: ${{ steps.reuse.outputs.reused != 'true' }}
+        run: make envtest
+
+      - name: Run tests
+        if: ${{ steps.reuse.outputs.reused != 'true' }}
+        env:
+          KUBEBUILDER_CONTROLPLANE_START_TIMEOUT: 60s
+          KUBEBUILDER_CONTROLPLANE_STOP_TIMEOUT: 60s
+        run: |
+          assets=$(bin/setup-envtest use "$ENVTEST_K8S_VERSION" --bin-dir "$PWD/bin" -p path)
+          KUBEBUILDER_ASSETS="$assets" go test ./... -race -covermode=atomic -coverprofile=cover.out
+
+      - name: Summary
+        if: ${{ !cancelled() }}
+        env:
+          REUSE: ${{ steps.reuse.outputs.summary }}
+          REUSED: ${{ steps.reuse.outputs.reused }}
+          EVENT: ${{ github.event_name }}
+          SWITCH: ${{ vars.CI_PR_PROOF_REUSE }}
+          OUTCOME: ${{ steps.reuse.outcome }}
+        run: |
+          why="ran: reuse step $OUTCOME"
+          if [ "$EVENT" = pull_request ]; then why="ran: pull request"
+          elif [ "$SWITCH" = off ]; then why="ran: reuse is off (CI_PR_PROOF_REUSE)"
+          fi
+          {
+            echo "${REUSE:-$why}"
+            if [ "$REUSED" != true ] && [ -s cover.out ]; then
+              go tool cover -func=cover.out | tail -n 1
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      # Last: what main may reuse. Only on success, only on a pull request.
+      - if: ${{ github.event_name == 'pull_request' && steps.mode.outputs.mode == 'maintenance' }}
+        uses: greenharness/greensummit/reuse@7e00ef11a4cbc01c9c45738d7da7ea7f94f99984 # v2.1.0
+        continue-on-error: true
+        with:
+          mode: record
+          gates: ${{ steps.gate.outputs.line }}
+
+  # main only: sign the gate `ci-main-go` ("main's `test` job passed on this
+  # tree") as a greensummit note. Its own job, so the key never shares a runner
+  # with the tests. Secret ATTEST_SIGNING_KEY, public half the `ci@main` line in
+  # .github/allowed_signers.
+  sign:
+    needs: test
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write # refs/notes/greensummit
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - id: sign
+        uses: greenharness/greensummit/sign@7e00ef11a4cbc01c9c45738d7da7ea7f94f99984 # v2.1.0
+        with:
+          key: ${{ secrets.ATTEST_SIGNING_KEY }}
+          gates: ci-main-go
+          producer: main-sign
+      - name: ci-main-go reached origin
+        shell: bash
+        env:
+          STATUS: ${{ steps.sign.outputs.status }}
+        run: |
+          set -euo pipefail
+          case "$STATUS" in
+            pushed | already-present)
+              echo "ci-main-go signed by ci@main for tree $(git rev-parse --short=7 'HEAD^{tree}'): $STATUS"
+              ;;
+            *)
+              echo "::error::ci-main-go not signed (status: ${STATUS:-none})"
+              echo "next: check the secret ATTEST_SIGNING_KEY and its ci@main line in .github/allowed_signers, then re-run this job" >&2
+              exit 1
+              ;;
+          esac
+
+  build-and-push:
+    name: Build and Push
+    runs-on: ubuntu-latest
+    needs: test
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Log in to Container Registry
+        uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Extract metadata
+        id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}
+          tags: |
+            type=ref,event=branch
+            type=sha,prefix={{branch}}-
+            type=raw,value=latest
+
+      - name: Build and push Docker image
+        uses: docker/build-push-action@v5
+        with:
+          context: .
+          platforms: linux/amd64
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+  security-scan:
+    runs-on: ubuntu-latest
+    needs: build-and-push
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    permissions:
+      security-events: write
+    steps:
+      - name: Run Trivy vulnerability scanner
+        uses: aquasecurity/trivy-action@master
+        with:
+          image-ref: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:latest
+          format: 'sarif'
+          output: 'trivy-results.sarif'
+          severity: 'CRITICAL,HIGH,MEDIUM'
+          exit-code: '0'
+        env:
+          TRIVY_USERNAME: ${{ github.actor }}
+          TRIVY_PASSWORD: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Upload Trivy scan results to GitHub Security tab
+        uses: github/codeql-action/upload-sarif@v3
+        if: always()
+        with:
+          sarif_file: 'trivy-results.sarif'
