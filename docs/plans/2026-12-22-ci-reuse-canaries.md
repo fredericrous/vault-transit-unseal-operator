@@ -21,3 +21,6 @@ The operator is the Go canary: main reuses the merged pull request's passing
 - implementation-review (opus): approve-with-changes, delta approve. Fixed: summary reason; envtest timeouts. 88k, 99 s.
 - platform (sonnet): approve-with-changes, delta approve. deliberate: trivy-action@master moved unchanged, filed. 60k, 140 s.
 - security bump delta: implementation-review approve-with-changes (plan notes fixed), platform approve. 58k, 39 s.
+
+## Module bump (phase 4)
+github.com/go-logr/logr v1.4.3 to v1.4.4: `go.mod`, `go.sum`. The PR's `test` job runs; main's run reuses it.
