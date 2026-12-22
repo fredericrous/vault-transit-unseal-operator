@@ -3,7 +3,7 @@ module github.com/fredericrous/homelab/vault-transit-unseal-operator
 go 1.26.12
 
 require (
-	github.com/go-logr/logr v1.4.3
+	github.com/go-logr/logr v1.4.4
 	github.com/hashicorp/vault/api v1.20.0
 	github.com/onsi/ginkgo/v2 v2.22.0
 	github.com/onsi/gomega v1.36.1
