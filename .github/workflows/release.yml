@@ -10,8 +10,135 @@ env:
   IMAGE_NAME: ${{ github.repository }}
 
 jobs:
+  # Release: main's run already proved this tree, so a v* tag re-runs no
+  # test (release.prerequisite-evidence, ADR-0041). It waits up to 45 min for
+  # the `sign` job's note naming `ci-main-go` on the tagged tree, and ships only
+  # when greensummit verifies that note, signed by `ci@main` on linux, against
+  # the tagged tree's allowed_signers; a tree main never passed (a red main,
+  # a `[skip ci]` commit, a tree not merged) is refused. Copied from
+  # greengate's templates/ci/github/go.yaml; keep the marked blocks identical.
+  # Tag a merge commit of main, never the release's own `[skip ci]` chart bump.
+  evidence:
+    if: startsWith(github.ref, 'refs/tags/')
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: main's signed note for this tree
+        shell: bash
+        run: |
+          set -euo pipefail
+          # >>> greengate main note (keep every copy identical)
+          # main's signed note for a release (release.prerequisite-evidence): the
+          # `sign` job of main's run signs the gate <gate> for the tree it passed, as a
+          # note of refs/notes/greensummit; a v* tag ships on that note, verified, and
+          # runs no test. gg_main_note waits for a note on the tree whose `gates` line
+          # names the gate as a whole word. Unverified: it only says when to stop
+          # waiting; the verify step decides. Returns 0 found; 1 none after the wait
+          # (what, why, next on stderr); 2 usage (a poll below 1 too); 3 origin's notes, or the note on the
+          # tree, could not be read (a missing ref is "not yet").
+          gg_main_note() { # <gate> <tree> <wait-s> <poll-s>
+            local gate=${1:-} tree=${2:-} start now rc note err said=
+            case "${3:-}:${4:-}" in
+              *[!0-9:]* | :* | *:) tree= ;;
+            esac
+            case "${4:-}" in
+              *[!0]*) ;;
+              *) tree= ;; # a poll of 0 would hammer origin
+            esac
+            if [ -z "$gate" ] || [ -z "$tree" ]; then
+              echo "evidence: usage: gg_main_note <gate> <tree> <wait-s> <poll-s>" >&2
+              return 2
+            fi
+            start=$(date +%s)
+            while :; do
+              rc=0
+              err=$(GIT_TERMINAL_PROMPT=0 git ls-remote --exit-code origin refs/notes/greensummit 2>&1 > /dev/null) || rc=$?
+              if [ "$rc" = 0 ]; then
+                err=$(GIT_TERMINAL_PROMPT=0 git fetch -q --no-tags --depth=1 origin \
+                  '+refs/notes/greensummit:refs/notes/greensummit' 2>&1) || rc=128
+              fi
+              if [ "$rc" = 0 ]; then
+                err=$(git notes --ref greensummit list "$tree" 2>&1 > /dev/null) || rc=$?
+                case $rc in
+                  0)
+                    if ! note=$(git notes --ref greensummit show "$tree" 2>&1); then
+                      err=$note rc=128
+                    elif printf '%s\n' "$note" | awk -v g="$gate" '$1 == "gates" { for (i = 2; i <= NF; i++) if ($i == g) f = 1 } END { exit !f }'; then
+                      return 0
+                    elif [ -z "$said" ]; then
+                      echo "evidence: tree ${tree:0:7} has a note, but it names no $gate" >&2
+                      said=1
+                    fi
+                    ;;
+                  1) rc=0 ;; # no note on the tree yet
+                esac
+              elif [ "$rc" = 2 ]; then
+                rc=0 # origin has no notes yet
+              fi
+              if [ "$rc" != 0 ]; then
+                echo "evidence: could not read refs/notes/greensummit from origin:" >&2
+                printf '  %s\n' "$(printf '%s\n' "$err" | tail -n 1 | cut -c1-76)" >&2
+                echo "evidence: next: check the network and the job token, then re-run this release" >&2
+                return 3
+              fi
+              now=$(date +%s)
+              if [ $((now - start)) -ge "$3" ]; then
+                echo "evidence: no $gate note for tree ${tree:0:7} after $((now - start))s." >&2
+                echo "evidence: why: main's CI never passed this tree (red, [skip ci]," >&2
+                echo "  not merged), or its sign job failed, or ATTEST_SIGNING_KEY is unset." >&2
+                echo "evidence: next: fix main and tag the new merge commit, or set the" >&2
+                echo "  secret ATTEST_SIGNING_KEY, re-run main's sign job, then this" >&2
+                echo "  release; see" >&2
+                echo "  https://greenharness.github.io/greengate/ci.html#signing-mains-evidence" >&2
+                return 1
+              fi
+              echo "evidence: waiting for the $gate note on tree ${tree:0:7} ($((now - start))/$3 s)" >&2
+              sleep "$4"
+            done
+          }
+          # <<< greengate main note
+          gg_main_note ci-main-go "$(git rev-parse 'HEAD^{tree}')" 2700 30
+      - id: signed
+        uses: greenharness/greensummit@7e00ef11a4cbc01c9c45738d7da7ea7f94f99984 # v2.1.0
+        with:
+          principal: ci@main
+          platform: linux
+      - name: the release reuses it
+        shell: bash
+        env:
+          GATES: ${{ steps.signed.outputs.gates }}
+        run: |
+          set -euo pipefail
+          tree=$(git rev-parse --short=7 'HEAD^{tree}')
+          # >>> greengate main verified (keep every copy identical)
+          # The decision: 0 when the verify step's `gates` (a JSON array) holds the
+          # gate as an element; else what and next on stderr, and 1 (2 when the gate is empty).
+          gg_main_verified() { # <gate> <gates-json> <short-tree>
+            if [ -z "${1:-}" ]; then
+              echo "evidence: usage: gg_main_verified <gate> <gates-json> <short-tree>" >&2
+              return 2
+            fi
+            case "${2:-}" in
+              *"\"$1\""*) return 0 ;;
+            esac
+            echo "evidence: no verified $1 on linux for tree ${3:-?} signed by ci@main" >&2
+            echo "evidence: next: read the verify step's reasons above, or run" >&2
+            echo "  greensummit covered --principal ci@main --platform linux" >&2
+            return 1
+          }
+          # <<< greengate main verified
+          gg_main_verified ci-main-go "$GATES" "$tree"
+          printf "release reuses main's evidence for tree %s\n  ci-main-go signed by ci@main; no test job runs\n" \
+            "$tree" | tee -a "${GITHUB_STEP_SUMMARY:-/dev/null}"
+
+
+  # Ships only what `evidence` proved main passed; it runs no test itself.
   release:
     name: Release
+    needs: evidence
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -22,46 +149,6 @@ jobs:
         uses: actions/checkout@v4
         with:
           fetch-depth: 0
-
-      # platform: any — this suite ships as a single-target Linux image and
-      # its Go tests do not depend on where they ran, so a macOS laptop's
-      # attestation covers this Linux runner. Repos that ship per-platform
-      # binaries (amont, amont-agent, greentopo, relais) keep the strict default.
-      - name: Attestation check
-        id: attest
-        uses: greenharness/greensummit@v2
-        with:
-          platform: any
-
-      - name: Set up Go
-        uses: actions/setup-go@v5
-        with:
-          go-version-file: go.mod
-          cache: false
-
-      - name: Cache Go modules
-        uses: actions/cache@v4
-        with:
-          path: |
-            ~/go/pkg/mod
-            ~/.cache/go-build
-          key: ${{ runner.os }}-go-${{ hashFiles('**/go.sum') }}
-          restore-keys: |
-            ${{ runner.os }}-go-
-
-      - name: Install dependencies
-        run: |
-          make controller-gen
-          make envtest
-
-      - name: Run tests
-        if: ${{ !contains(fromJSON(steps.attest.outputs.gates), 'pre-push-go-test') }}
-        env:
-          KUBEBUILDER_ASSETS: "${{ github.workspace }}/bin/k8s/1.29.0-linux-amd64"
-        run: |
-          make test-unit
-          make test-integration
-          make test || true  # Full suite including Ginkgo
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
@@ -222,7 +309,7 @@ jobs:
           done
 
       - name: Run Trivy vulnerability scanner
-        uses: aquasecurity/trivy-action@master
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
           image-ref: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:${{ steps.version.outputs.version }}
           format: 'sarif'

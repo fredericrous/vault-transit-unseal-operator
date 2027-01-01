@@ -19,7 +19,11 @@ graph TD
 ### 1. Release Workflow (`release.yml`)
 **Triggered by:** Git tag push (`v*`)  
 **Responsibilities:**
-- Build and test the operator
+- Ship only a tree main already passed: the `evidence` job waits up to 45 min
+  for main's signed `ci-main-go` note on the tagged tree and verifies it;
+  the release runs no test itself. Tag a merge commit of main once its CI
+  run, `sign` included, is green, never the `[skip ci]` chart bump.
+- Build the operator
 - Create multi-platform Docker images
 - Push to GitHub Container Registry
 - Create GitHub Release with automated release notes
@@ -71,17 +75,20 @@ Personal Access Token with permissions to create PRs in the charts repository.
 ### Automatic Release (Recommended)
 
 ```bash
-# Create and push a new tag
-git tag v0.6.1
+# Tag a merge commit of main whose CI run (`sign` included) is green
+git fetch origin
+git tag v0.6.1 <merge-commit-of-main>
 git push origin v0.6.1
 ```
 
 This will:
 1. Trigger the release workflow
-2. Build and push Docker images
-3. Create a GitHub release
-4. Automatically trigger the Helm chart update
-5. Create a PR in the charts repository
+2. Wait for main's signed `ci-main-go` note on the tagged tree and verify it
+   (a tree main never passed is refused)
+3. Build and push Docker images
+4. Create a GitHub release
+5. Automatically trigger the Helm chart update
+6. Create a PR in the charts repository
 
 ### Manual Trigger
 
@@ -116,15 +123,19 @@ Ensure the PAT has:
 
 ## Testing the Automation
 
-You can test without creating a real release:
+A pre-release tag runs the same workflow, evidence gate included, so it
+also needs a merge commit of main whose CI run (`sign` included) is green:
 
 ```bash
 # Test with a pre-release
-git tag v0.6.1-beta.1
+git fetch origin
+git tag v0.6.1-beta.1 <merge-commit-of-main>
 git push origin v0.6.1-beta.1
 ```
 
-This creates a pre-release that won't affect the "latest" tag.
+This pushes an image and a GitHub pre-release, bumps `Chart.yaml` on main
+to the beta version and triggers the Helm chart update; it won't affect the
+"latest" tag.
 
 ## Customization
 
