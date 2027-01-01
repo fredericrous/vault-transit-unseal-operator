@@ -75,17 +75,20 @@ Personal Access Token with permissions to create PRs in the charts repository.
 ### Automatic Release (Recommended)
 
 ```bash
-# Create and push a new tag
-git tag v0.6.1
+# Tag a merge commit of main whose CI run (`sign` included) is green
+git fetch origin
+git tag v0.6.1 <merge-commit-of-main>
 git push origin v0.6.1
 ```
 
 This will:
 1. Trigger the release workflow
-2. Build and push Docker images
-3. Create a GitHub release
-4. Automatically trigger the Helm chart update
-5. Create a PR in the charts repository
+2. Wait for main's signed `ci-main-go` note on the tagged tree and verify it
+   (a tree main never passed is refused)
+3. Build and push Docker images
+4. Create a GitHub release
+5. Automatically trigger the Helm chart update
+6. Create a PR in the charts repository
 
 ### Manual Trigger
 
