@@ -123,6 +123,7 @@ merge commit with the next version, never move a tag.
 ### Implementation review
 - implementation-review (opus): approve-with-changes, 4 low. Fixed: #2 AGENTS.md in the log, #4 the tag recipe. #3 recorded in the log (the panel-bound body stays). #1 the Phase 1 tick waits for the merge the phase names. 43k, 44 s.
 - platform (sonnet): approve, no findings; notes the 6.28.0 note block fails on the first unreadable poll (in the log). 30k, 17 s.
+- platform (sonnet, with its review brief): approve-with-changes, 1 low: the pre-release recipe tagged any HEAD; fixed (tag a green merge commit of main). 37k, 38 s.
 
 ### Decision log
 - 2027-01-01 — The two marked blocks match greengate 6.28.0's embedded copies (`greengate ci-snippets`), not greengate main's newer template: the pre-commit `ci-snippets` check compares against the installed release, and a later release updates them the same way. decided-by: agent (ADR-0080). With it, the SC1007 exception in Verification no longer arises, and Verification's "diff equal to greengate main's template" reads as "match greengate 6.28.0's embedded copies"; the 6.28.0 note block ends on the first unreadable poll (exit 3) where main's retries, so a network blip fails the release and a re-run recovers.

@@ -123,15 +123,18 @@ Ensure the PAT has:
 
 ## Testing the Automation
 
-You can test without creating a real release:
+A pre-release tag runs the same workflow, evidence gate included, so it
+also needs a merge commit of main whose CI run (`sign` included) is green:
 
 ```bash
 # Test with a pre-release
-git tag v0.6.1-beta.1
+git fetch origin
+git tag v0.6.1-beta.1 <merge-commit-of-main>
 git push origin v0.6.1-beta.1
 ```
 
-This creates a pre-release that won't affect the "latest" tag.
+This pushes an image and a GitHub pre-release, which won't affect the
+"latest" tag.
 
 ## Customization
 
