@@ -29,7 +29,9 @@ suite runs). A bare `git push` whose push gates have not run on its tree is
 refused at once (`greengate.pushGates refuse`, the default): run `greengate land`, or
 `greengate rehearse --wait` (or `greengate run --stamp`) first and push again. Push a
 release tag with `greengate land --tag <name>`: it runs the release audits on the
-tagged commit first, which a branch rehearsal never does. Where
+tagged commit first, which a branch rehearsal never does, and refuses a `v*`
+tag off the default branch's first-parent line (tag the merge commit; override:
+`greengate.releaseBranch`). Where
 `greengate.rehearseOnCommit` is on, every commit already starts that rehearsal in
 the background and `--wait` only follows it. Give these commands the
 longest timeout your tooling allows, never its default: here a check is
@@ -43,7 +45,7 @@ first queue for a host slot (`greengate.hostSlots`) while other worktrees run
 theirs. A test suite may legitimately run for most of that. If your tooling caps a foreground command below it,
 land with `greengate land --detach` in the foreground: it exits at once and
 prints the `greengate land --wait <receipt>` command, which follows the
-land and exits with its code; a `--wait` cut short by the cap is run again,
+land and exits with its code; a `--wait` cut short by the cap exits 75 and is run again,
 and the land goes on meanwhile. A land run in the background instead is
 refused by agent guards: its result is unknown when the call returns. Run
 any other such command in the background and read its result when it exits —

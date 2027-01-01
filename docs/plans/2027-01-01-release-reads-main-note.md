@@ -120,4 +120,8 @@ merge commit with the next version, never move a tag.
 - Words 525 → 695 (×1.32): the high finding and the two wrong-statement fixes are exempt; the rest protect post-merge detection (trivy pin) and the no-moved-tag rollback.
 - codex: not run (ticket session in a drive).
 
+### Decision log
+- 2027-01-01 — The two marked blocks match greengate 6.28.0's embedded copies (`greengate ci-snippets`), not greengate main's newer template: the pre-commit `ci-snippets` check compares against the installed release, and a later release updates them the same way. decided-by: agent (ADR-0080). With it, the SC1007 exception in Verification no longer arises.
+- 2027-01-01 — Verification run before the push: fresh clone of origin/main (a323208), the copied `gg_main_note ci-main-go <tree> 0 1` returned 0 on main's tree and 1 with what/why/next on the empty tree; greensummit's `verify.sh --principal ci@main --platform linux --json` printed `["ci-main-go"]`.
+
 <!-- panel: repos=vault-transit-unseal-operator adds= reviewers=backend,platform body-sha=bc2e88a28703 -->

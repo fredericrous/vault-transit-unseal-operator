@@ -19,7 +19,11 @@ graph TD
 ### 1. Release Workflow (`release.yml`)
 **Triggered by:** Git tag push (`v*`)  
 **Responsibilities:**
-- Build and test the operator
+- Ship only a tree main already passed: the `evidence` job waits up to 45 min
+  for main's signed `ci-main-go` note on the tagged tree and verifies it;
+  the release runs no test itself. Tag a merge commit of main once its CI
+  run, `sign` included, is green, never the `[skip ci]` chart bump.
+- Build the operator
 - Create multi-platform Docker images
 - Push to GitHub Container Registry
 - Create GitHub Release with automated release notes
