@@ -133,7 +133,8 @@ git tag v0.6.1-beta.1 <merge-commit-of-main>
 git push origin v0.6.1-beta.1
 ```
 
-This pushes an image and a GitHub pre-release, which won't affect the
+This pushes an image and a GitHub pre-release, bumps `Chart.yaml` on main
+to the beta version and triggers the Helm chart update; it won't affect the
 "latest" tag.
 
 ## Customization
